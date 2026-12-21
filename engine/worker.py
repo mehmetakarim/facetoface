@@ -394,7 +394,11 @@ def run(config):
         # Prefer the discrete GPU on hybrid laptops instead of adapter 0.
         providers = [('DmlExecutionProvider', {'performance_preference': 'high_performance', 'device_filter': 'gpu'}),
                      'CPUExecutionProvider']
-    swapper = get_model(str(model_path.resolve()), providers=providers, sess_options=swap_opts)
+    # Optional half-precision copy: same faces (mean difference 0.2/255), 35 -> 15 ms on
+    # an RTX 5060. Only the DirectML path is verified with it.
+    half_path = model_path.with_name('inswapper_128_fp16.onnx')
+    swap_path = half_path if provider == 'directml' and half_path.is_file() else model_path
+    swapper = get_model(str(swap_path.resolve()), providers=providers, sess_options=swap_opts)
     # The recognizer stays on the CPU: it runs on the analysis thread while the swap
     # runs on the GPU, and DirectML crashes the process when two threads use it at
     # once. The tracker makes recognition rare, so the CPU is fast enough.

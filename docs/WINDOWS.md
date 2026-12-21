@@ -8,6 +8,7 @@ Bu paket Windows x64 içindir. Python motoru ve FFmpeg paket içindedir; ayrıca
    - Projedeki `models/inswapper_128.onnx` → `models/inswapper_128.onnx`
    - Ev klasöründeki `.insightface/models/buffalo_l/det_10g.onnx` → `models/buffalo_l/det_10g.onnx`
    - Ev klasöründeki `.insightface/models/buffalo_l/w600k_r50.onnx` → `models/buffalo_l/w600k_r50.onnx`
+   - İsteğe bağlı, ekran kartı kullananlara önerilir: `inswapper_128_fp16.onnx` → `models/inswapper_128_fp16.onnx`. Aynı sonucu daha hızlı üretir; `inswapper_128.onnx` yine gereklidir. Kaynak: https://huggingface.co/hacksider/deep-live-cam/blob/main/inswapper_128_fp16.onnx
    - İsteğe bağlı: `xseg.onnx` → `models/xseg.onnx`. Yüzün önündeki eli ve gerçek saç çizgisini korur. Kaynak: https://huggingface.co/hacksider/deep-live-cam/blob/main/xseg.onnx
 
 3. `Yuz-Atolyesi.exe` dosyasını açın. `engine-worker` klasörünü uygulamanın yanında bırakın.
