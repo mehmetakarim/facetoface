@@ -51,6 +51,11 @@ class ProtocolTests(unittest.TestCase):
         for size in [[1000, 700], '1280x720', [1280]]:
             with self.subTest(size=size), self.assertRaises(ValueError):
                 validate({**live, 'camera_size': size})
+    def test_camera_id_validation(self):
+        for device_id in ['', 3, True, 'x' * 1025]:
+            with self.subTest(device_id=device_id), self.assertRaises(ValueError):
+                validate(dict(mode='live', source=str(self.source), camera_id=device_id))
+        self.assertEqual(validate(dict(mode='live', source=str(self.source), camera_id='B'))['camera_id'], 'B')
     def test_wrong_output_format(self):
         with self.assertRaises(ValueError): validate({**self.config, 'output': str(self.root / 'bad.mp4')})
     def test_protocol_keeps_turkish_and_single_line(self):

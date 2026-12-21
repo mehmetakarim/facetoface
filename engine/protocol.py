@@ -13,6 +13,9 @@ def validate_camera(config):
     camera = config.get('camera', 0)
     if type(camera) is not int or not 0 <= camera <= 9:
         raise ValueError('Kamera numarası 0 ile 9 arasında olmalıdır.')
+    device_id = config.get('camera_id')
+    if device_id is not None and (not isinstance(device_id, str) or not 1 <= len(device_id) <= 1024):
+        raise ValueError('Geçersiz kamera kimliği.')
     size = config.get('camera_size')
     if size is not None and (type(size) is not list or tuple(size) not in CAMERA_SIZES):
         raise ValueError('Geçersiz kamera çözünürlüğü.')

@@ -126,6 +126,8 @@ class SelectionProtocolTests(unittest.TestCase):
 
     def test_camera_scan_needs_a_valid_camera(self):
         self.assertEqual(validate({'mode': 'target_faces', 'camera': 1}), {'mode': 'target_faces', 'camera': 1})
+        with self.assertRaises(ValueError):
+            validate({'mode': 'target_faces', 'camera_id': ''})
         for camera in [-1, 10, '0']:
             with self.subTest(camera=camera), self.assertRaises(ValueError):
                 validate({'mode': 'target_faces', 'camera': camera})

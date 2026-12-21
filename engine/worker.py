@@ -135,6 +135,9 @@ def camera_api(cv2):
 def list_cameras():
     """Device names without opening any camera, so no permission prompt appears."""
     cameras = []
+    if sys.platform == 'darwin':
+        from engine.cameras import mac_cameras
+        cameras = mac_cameras()
     if sys.platform == 'win32':
         import cv2
         from cv2_enumerate_cameras import enumerate_cameras
@@ -252,14 +255,24 @@ def run(config):
     if config['mode'] == 'cameras':
         list_cameras()
         return
+    if sys.platform == 'darwin' and config.get('provider') == 'coreml':
+        from engine.apple_runtime import prepare_coreml_temp
+        prepare_coreml_temp()
     if sys.platform == 'win32' and config['mode'] == 'live' and config.get('virtual_camera'):
         from engine.virtualcam import installed as obs_installed, native_installed
         if not (native_installed() or obs_installed()):
             raise ValueError('Sanal kamera kurulu değil. Ayarlardan Yüz Atölyesi Kamera’yı kurun veya OBS Studio’yu yükleyin.')
     if sys.platform == 'darwin' and config['mode'] == 'live' and config.get('virtual_camera'):
         from engine.virtualcam import mac_bridge_available
-        if not mac_bridge_available():
+        from engine.macos_native import installed as mac_native_installed
+        if not (mac_native_installed() or mac_bridge_available()):
             raise ValueError('Sanal kamera bileşeni eksik. macOS kurulum rehberindeki Python bağımlılığını yükleyin.')
+    scans_camera = config['mode'] == 'target_faces' and not config.get('target')
+    if sys.platform == 'darwin' and (config['mode'] == 'live' or scans_camera):
+        from engine.cameras import resolve_mac_camera, ensure_mac_camera_permission
+        config['camera'] = resolve_mac_camera(config.get('camera', 0), config.get('camera_id'))
+        phase('Kamera erişimi kontrol ediliyor… macOS izin isterse erişime izin verin.')
+        ensure_mac_camera_permission()
     phase('Görüntü işleme bileşenleri hazırlanıyor…')
     import cv2
     import numpy as np
@@ -272,6 +285,7 @@ def run(config):
         analysis_dir = Path.home() / '.insightface' / 'models' / 'buffalo_l'
     ffmpeg = find_ffmpeg()
     if config['mode'] == 'diagnostics':
+        from engine.macos_native import installed as mac_native_installed
         from engine.virtualcam import installed as virtualcam_installed, native_installed, mac_bridge_available
         if config.get('check_inference'):
             from engine.inference import load_inference
@@ -280,7 +294,7 @@ def run(config):
                 subprocess.run([ffmpeg, '-version'], check=True, capture_output=True, timeout=15, **SUBPROCESS_FLAGS)
         emit('diagnostics', python=sys.version.split()[0], providers=ort.get_available_providers(),
              swap_model=model_path.is_file(), analysis_models=all((analysis_dir / n).is_file() for n in ['det_10g.onnx', 'w600k_r50.onnx']),
-             occlusion_model=occlusion_path.is_file(), virtual_camera=virtualcam_installed(), native_camera=native_installed(), mac_bridge=mac_bridge_available(), ffmpeg=bool(ffmpeg))
+             occlusion_model=occlusion_path.is_file(), virtual_camera=virtualcam_installed(), native_camera=native_installed(), mac_bridge=mac_bridge_available(), mac_native=mac_native_installed(), ffmpeg=bool(ffmpeg))
         return
     if not all((analysis_dir / n).is_file() for n in ['det_10g.onnx', 'w600k_r50.onnx']):
         raise ValueError('Yüz algılama modelleri eksik. det_10g.onnx ve w600k_r50.onnx dosyalarını models/buffalo_l klasörüne yerleştirin.')
@@ -290,7 +304,9 @@ def run(config):
     get_model, Face = load_inference()
     phase('Fotoğraftaki yüz inceleniyor…')
     opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 2
+    # Detection and recognition run on the CPU beside the GPU stage. Two threads suit
+    # the small M1 systems; elsewhere they double detection time (50 vs 23 ms).
+    opts.intra_op_num_threads = 2 if sys.platform == 'darwin' else max(2, min(6, (os.cpu_count() or 4) // 2))
     opts.inter_op_num_threads = 1
     opts.log_severity_level = 3
     # FaceAnalysis loads every model before applying allowed_modules. Loading only
@@ -366,7 +382,8 @@ def run(config):
     if provider == 'cpu':
         providers = ['CPUExecutionProvider']
     elif provider == 'coreml':
-        providers = ['CoreMLExecutionProvider', 'CPUExecutionProvider']
+        from engine.apple_runtime import coreml_options
+        providers = [('CoreMLExecutionProvider', coreml_options(model_path, ort.__version__)), 'CPUExecutionProvider']
     else:
         # DirectML rejects memory patterns and parallel execution. The detector stays
         # on CPU: det_10g's dynamic Reshape fails under DirectML 1.20.
@@ -377,7 +394,7 @@ def run(config):
         # Prefer the discrete GPU on hybrid laptops instead of adapter 0.
         providers = [('DmlExecutionProvider', {'performance_preference': 'high_performance', 'device_filter': 'gpu'}),
                      'CPUExecutionProvider']
-    swapper = get_model(str(model_path), providers=providers, sess_options=swap_opts)
+    swapper = get_model(str(model_path.resolve()), providers=providers, sess_options=swap_opts)
     # The recognizer stays on the CPU: it runs on the analysis thread while the swap
     # runs on the GPU, and DirectML crashes the process when two threads use it at
     # once. The tracker makes recognition rare, so the CPU is fast enough.
@@ -482,6 +499,9 @@ def run(config):
     record_fps, written, record_start, camera_lost = 30, 0, 0.0, False
     microphone, microphone_warned = None, False
     if mode == 'live':
+        if sys.platform == 'darwin':
+            # Model initialization may take long enough for devices to change.
+            config['camera'] = resolve_mac_camera(config.get('camera', 0), config.get('camera_id'))
         # Tests replay a file instead of opening a real camera.
         fake = os.environ.get('DLC_FAKE_CAMERA')
         cap = FakeCamera(fake) if fake else cv2.VideoCapture(config.get('camera', 0), camera_api(cv2))
